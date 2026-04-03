@@ -4,6 +4,7 @@ version: '3'
 
 vars:
   BENCH_OUT: "results"
+  BENCH_DIR: "{{.BENCH_OUT}}/benchmarks"
   CPU_PROFILE: "{{.BENCH_OUT}}/cpu.out"
   MEM_PROFILE: "{{.BENCH_OUT}}/mem.out"
   GC_LOG: "{{.BENCH_OUT}}/gc_trace.log"
@@ -11,35 +12,41 @@ vars:
 
 tasks:
   setup:
-    desc: Creates the results dir
+    desc: Creates the results and benchmarks directories
     cmds:
       - mkdir -p {{.BENCH_OUT}}
+      - mkdir -p {{.BENCH_DIR}}
 
   bench:
-    desc: Run the benchmarks and splits the results, profiles and GC logs.
+    desc: Single benchmark run with CPU/Mem profiling and GC tracing
     deps: [setup]
     cmds:
-      - echo "Kickstarting the benchmarks and monitoring..."
-      # The tests runs with GODEBUG, so the GC logs goes to stderr
-      # while the benchs results goes to stdout
-      - |
-        GODEBUG=gctrace=1 go test -bench=. -benchmem \
-        -cpuprofile {{.CPU_PROFILE}} \
-        -memprofile {{.MEM_PROFILE}} \
-        -v . > {{.BENCH_RESULT}} 2> {{.GC_LOG}}
-      - echo "Results saved in {{.BENCH_OUT}}"
+      - GODEBUG=gctrace=1 go test -bench=. -benchmem -cpuprofile {{.CPU_PROFILE}} -memprofile {{.MEM_PROFILE}} -v . > {{.BENCH_RESULTS}} 2> {{.GC_LOG}}
+
+  # Usage: task save name=A
+  save:
+    desc: Saves a statistical snapshot for comparison (runs 10x)
+    deps: [setup]
+    cmds:
+      - go test -bench=. -count=10 . > {{.BENCH_DIR}}/{{.name}}.txt
+      - echo "Snapshot '{{.name}}' saved to {{.BENCH_DIR}}"
+
+  stat:
+    desc: Compares all saved snapshots using benchstat
+    cmds:
+      - benchstat {{.BENCH_DIR}}/*.txt
 
   analyze-cpu:
-    desc: Opens the web interface for cpu analysis
+    desc: Opens pprof web interface for CPU analysis
     cmds:
       - go tool pprof -http=:8080 {{.CPU_PROFILE}}
 
-  analyze-gc:
-    desc: Shows the last 10 lines of the Garbage Collector log
-    cmds:
-      - tail -n 10 {{.GC_LOG}}
-
   clean:
-    desc: Clean the previous results
+    desc: Removes all results and profiles
     cmds:
       - rm -rf {{.BENCH_OUT}}
+
+  stat-clean:
+    desc: Cleans only the benchmark snapshots
+    cmds:
+      - rm -rf {{.BENCH_DIR}}/*.txt
