@@ -1,22 +1,21 @@
 version: '3'
 
 tasks:
+  # Usage: task create name=problem_name
   create:
-    desc: Creates a new DSA problem dir with boilerplate
+    desc: Creates a new DSA problem directory with boilerplate and internal Taskfile
     vars:
       NAME: '{{.name | default "new_problem"}}'
     cmds:
       - mkdir -p {{.NAME}}
-      # Creates the main file
       - |
         cat <<EOF > {{.NAME}}/{{.NAME}}.go
         package main
 
         func Solution() {
-            // Implementação aqui
+            // Implementation here
         }
         EOF
-      # Creates the test file
       - |
         cat <<EOF > {{.NAME}}/{{.NAME}}_test.go
         package main
@@ -29,27 +28,63 @@ tasks:
             }
         }
         EOF
-      # Generates the Taskfile
+      - task: update-taskfile
+        vars: {DIR: "{{.NAME}}"}
+      - echo "Problem '{{.NAME}}' created successfully."
+
+  # Usage: task update-taskfile DIR=folder_name
+  update-taskfile:
+    desc: Generates or updates only the Taskfile inside a specific directory
+    vars:
+      DIR: '{{.DIR}}'
+    cmds:
       - |
-        cat <<EOF > {{.NAME}}/Taskfile.yml
+        cat <<EOF > {{.DIR}}/Taskfile.yml
         version: '3'
+
         vars:
           BENCH_OUT: "results"
+          BENCH_DIR: "{{.BENCH_OUT}}/benchmarks"
           CPU_PROFILE: "{{.BENCH_OUT}}/cpu.out"
           MEM_PROFILE: "{{.BENCH_OUT}}/mem.out"
           GC_LOG: "{{.BENCH_OUT}}/gc_trace.log"
           BENCH_RESULTS: "{{.BENCH_OUT}}/bench_results.txt"
+
         tasks:
           setup:
-            cmds: [mkdir -p {{.BENCH_OUT}}]
+            cmds: 
+              - mkdir -p {{.BENCH_OUT}}
+              - mkdir -p {{.BENCH_DIR}}
+
           bench:
+            desc: Single benchmark run with CPU/Mem profiling and GC tracing
             deps: [setup]
             cmds:
               - GODEBUG=gctrace=1 go test -bench=. -benchmem -cpuprofile {{.CPU_PROFILE}} -memprofile {{.MEM_PROFILE}} -v . > {{.BENCH_RESULTS}} 2> {{.GC_LOG}}
-          analyze-cpu:
-            cmds: [go tool pprof -http=:8080 {{.CPU_PROFILE}}]
-          clean:
-            cmds: [rm -rf {{.BENCH_OUT}}]
-        EOF
-      - echo "Desafio '{{.NAME}}' criado com sucesso!"
 
+          # Usage: task save name=A
+          save:
+            desc: Saves a statistical snapshot for comparison (runs 10x)
+            deps: [setup]
+            cmds:
+              - go test -bench=. -count=10 . > {{.BENCH_DIR}}/{{.name}}.txt
+              - echo "Snapshot '{{.name}}' saved to {{.BENCH_DIR}}"
+
+          stat:
+            desc: Compares all saved snapshots using benchstat
+            cmds:
+              - benchstat {{.BENCH_DIR}}/*.txt
+
+          analyze-cpu:
+            desc: Opens pprof web interface for CPU analysis
+            cmds: [go tool pprof -http=:8080 {{.CPU_PROFILE}}]
+
+          clean:
+            desc: Removes all results and profiles
+            cmds: [rm -rf {{.BENCH_OUT}}]
+
+          stat-clean:
+            desc: Cleans only the benchmark snapshots
+            cmds: [rm -rf {{.BENCH_DIR}}/*.txt]
+        EOF
+      - echo "Taskfile in '{{.DIR}}' updated."
