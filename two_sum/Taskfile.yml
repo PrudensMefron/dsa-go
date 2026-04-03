@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+
+version: '3'
+
+vars:
+  BENCH_OUT: "results"
+  CPU_PROFILE: "{{.BENCH_OUT}}/cpu.out"
+  MEM_PROFILE: "{{.BENCH_OUT}}/mem.out"
+  GC_LOG: "{{.BENCH_OUT}}/gc_trace.log"
+  BENCH_RESULTS: "{{.BENCH_OUT}}/bench_results.txt"
+
+tasks:
+  setup:
+    desc: Creates the results dir
+    cmds:
+      - mkdir -p {{.BENCH_OUT}}
+
+  bench:
+    desc: Run the benchmarks and splits the results, profiles and GC logs.
+    deps: [setup]
+    cmds:
+      - echo "Kickstarting the benchmarks and monitoring..."
+      # The tests runs with GODEBUG, so the GC logs goes to stderr
+      # while the benchs results goes to stdout
+      - |
+        GODEBUG=gctrace=1 go test -bench=. -benchmem \
+        -cpuprofile {{.CPU_PROFILE}} \
+        -memprofile {{.MEM_PROFILE}} \
+        -v . > {{.BENCH_RESULT}} 2> {{.GC_LOG}}
+      - echo "Results saved in {{.BENCH_OUT}}"
+
+  analyze-cpu:
+    desc: Opens the web interface for cpu analysis
+    cmds:
+      - go tool pprof -http=:8080 {{.CPU_PROFILE}}
+
+  analyze-gc:
+    desc: Shows the last 10 lines of the Garbage Collector log
+    cmds:
+      - tail -n 10 {{.GC_LOG}}
+
+  clean:
+    desc: Clean the previous results
+    cmds:
+      - rm -rf {{.BENCH_OUT}}
