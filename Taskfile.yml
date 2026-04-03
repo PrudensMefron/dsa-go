@@ -1,0 +1,55 @@
+version: '3'
+
+tasks:
+  create:
+    desc: Creates a new DSA problem dir with boilerplate
+    vars:
+      NAME: '{{.name | default "new_problem"}}'
+    cmds:
+      - mkdir -p {{.NAME}}
+      # Creates the main file
+      - |
+        cat <<EOF > {{.NAME}}/{{.NAME}}.go
+        package main
+
+        func Solution() {
+            // Implementação aqui
+        }
+        EOF
+      # Creates the test file
+      - |
+        cat <<EOF > {{.NAME}}/{{.NAME}}_test.go
+        package main
+
+        import "testing"
+
+        func BenchmarkSolution(b *testing.B) {
+            for i := 0; i < b.N; i++ {
+                Solution()
+            }
+        }
+        EOF
+      # Generates the Taskfile
+      - |
+        cat <<EOF > {{.NAME}}/Taskfile.yml
+        version: '3'
+        vars:
+          BENCH_OUT: "results"
+          CPU_PROFILE: "{{.BENCH_OUT}}/cpu.out"
+          MEM_PROFILE: "{{.BENCH_OUT}}/mem.out"
+          GC_LOG: "{{.BENCH_OUT}}/gc_trace.log"
+          BENCH_RESULTS: "{{.BENCH_OUT}}/bench_results.txt"
+        tasks:
+          setup:
+            cmds: [mkdir -p {{.BENCH_OUT}}]
+          bench:
+            deps: [setup]
+            cmds:
+              - GODEBUG=gctrace=1 go test -bench=. -benchmem -cpuprofile {{.CPU_PROFILE}} -memprofile {{.MEM_PROFILE}} -v . > {{.BENCH_RESULTS}} 2> {{.GC_LOG}}
+          analyze-cpu:
+            cmds: [go tool pprof -http=:8080 {{.CPU_PROFILE}}]
+          clean:
+            cmds: [rm -rf {{.BENCH_OUT}}]
+        EOF
+      - echo "Desafio '{{.NAME}}' criado com sucesso!"
+
